@@ -198,6 +198,16 @@ function streakFor(uid){
   while(days.has(fmt(d))){streak++; d.setDate(d.getDate()-1);}
   return streak;
 }
+
+function jointStreak(){
+  if(!partner) return 0;
+  const mine=new Set(data.checkins.filter(c=>c.user_id===me.id).map(c=>c.checkin_date));
+  const theirs=new Set(data.checkins.filter(c=>c.user_id===partner.id).map(c=>c.checkin_date));
+  let streak=0; const d=new Date(); const fmt=x=>x.toISOString().slice(0,10);
+  if(!(mine.has(fmt(d))&&theirs.has(fmt(d)))) d.setDate(d.getDate()-1);
+  while(mine.has(fmt(d))&&theirs.has(fmt(d))){streak++; d.setDate(d.getDate()-1);}
+  return streak;
+}
 function renderCompare() {
   const mine = pointsFor(me.id);
   if (!partner) {
@@ -210,7 +220,7 @@ function renderCompare() {
   $("bannerText").textContent = mine.total === theirs.total
     ? "متعادلين 🤝 من يكسّر التعادل؟"
     : `${mine.total > theirs.total ? myProfile.display_name : partner.display_name} أرجل من ${mine.total > theirs.total ? partner.display_name : myProfile.display_name} 🔥`;
-  $("bannerScore").textContent = `${myProfile.display_name} ${mine.total} — ${theirs.total} ${partner.display_name}`;
+  $("bannerScore").innerHTML = `🔥 ستريككم سوا: ${jointStreak()} يوم<br>🔥 ${esc(myProfile.display_name)}: ${streakFor(me.id)} يوم — ${esc(partner.display_name)}: ${streakFor(partner.id)} يوم<br>${esc(myProfile.display_name)} ${mine.total} — ${theirs.total} ${esc(partner.display_name)}`;
   const row = (label,a,b) => `<tr><td>${label}</td><td>${a}</td><td>${b}</td></tr>`;
   const todaySteps = uid => data.steps.find(s=>s.user_id===uid && s.log_date===todayStr())?.steps ?? 0;
   $("compareBox").innerHTML = `<table>
