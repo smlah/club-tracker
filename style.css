@@ -44,3 +44,10 @@ th{color:#93c5fd}
 .pill.ok{background:#14532d}.pill.no{background:#7f1d1d}.pill.wait{background:#713f12}
 footer{text-align:center;padding:10px}
 @media(max-width:560px){.row{flex-wrap:wrap}.btn{flex:1}}
+body{padding-bottom:92px}
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#1e293b;border-top:1px solid #334155;z-index:50;padding-bottom:env(safe-area-inset-bottom)}
+.bottom-nav button{flex:1;background:none;border:none;color:#94a3b8;font-size:1.3rem;padding:10px 4px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+.bottom-nav button span{font-size:.8rem}
+.bottom-nav button.active{color:#fff;font-weight:800}
+.invite-target{display:inline-flex;align-items:center;gap:6px;margin:4px 6px 4px 0;background:#0f172a;border:1px solid #475569;border-radius:99px;padding:6px 12px}
+.invite-target input{width:auto}

@@ -8,6 +8,7 @@ function arErr(m){m=String(m||"");
  if(m.includes("already registered")||m.includes("already been registered")) return "هذا الإيميل مسجل من قبل، سجّل دخول.";
  if(m.includes("Password should be")) return "كلمة المرور قصيرة، خلها ٦ أحرف أو أكثر.";
  if(m.includes("rate limit")||m.includes("Too many")) return "محاولات كثيرة، انتظر شوي وحاول.";
+ if(m.includes("partner limit")) return "وصل حد ٤ شركاء.";
  if(m.includes("duplicate")) return "مسجل من قبل.";
  return "صار خطأ، حاول مرة ثانية.";
 }
@@ -30,11 +31,20 @@ const todayStr = () => {
 };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-let me = null, myProfile = null, partner = null, partnership = null;
-let data = { schedule:[], partnerSchedule:[], invites:[], checkins:[], steps:[], brought:[], measures:[], partnerMeasures:[] };
+let me = null, myProfile = null, partners = [], partnerships = [], allPartnerships = [], pendingProfiles = {};
+const MAX_PARTNERS = 4;
+const members = () => [myProfile, ...partners].filter(Boolean);
+let data = { schedule:[], invites:[], checkins:[], steps:[], brought:[], measures:[] };
 
 if (!configured) $("setupNotice").classList.remove("hidden");
 
+
+// ---------- التبويبات ----------
+document.querySelectorAll("#bottomNav [data-tab]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#bottomNav [data-tab]").forEach(x=>x.classList.toggle("active", x===b));
+  document.querySelectorAll(".tab-page").forEach(pg=>pg.classList.toggle("hidden", pg.dataset.page!==b.dataset.tab));
+  window.scrollTo(0,0);
+});
 // ---------- صور: ضغط قبل الحفظ ----------
 function compressImage(fileOrCanvas) {
   return new Promise(resolve => {
@@ -53,6 +63,8 @@ function compressImage(fileOrCanvas) {
   });
 }
 
+const validUsername = u => /^[A-Za-z0-9_]{3,20}$/.test(u||"");
+const nameWithUser = prof => prof ? (prof.display_name + (prof.username ? ` <span dir="ltr">@${esc(prof.username)}</span>` : "")) : "";
 // ---------- المصادقة ----------
 $("authForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -62,11 +74,12 @@ $("authForm").addEventListener("submit", async e => {
 });
 $("signupBtn").addEventListener("click", async () => {
   if (!sb) return ($("authMsg").textContent = "أعدّ Supabase أولًا (شوف README).");
-  const name = $("authName").value.trim();
-  if (!name) return ($("authMsg").textContent = "اكتب اسمك أولًا.");
+  const username = $("authUsername").value.trim().replace(/^@/, "");
+  if (!validUsername(username)) return ($("authMsg").textContent = "اكتب يوزر صحيح: إنجليزي/أرقام/شرطة سفلية، ٣-٢٠ حرف.");
+  const name = $("authName").value.trim() || username;
   const { data:d, error } = await sb.auth.signUp({
     email:$("authEmail").value.trim(), password:$("authPassword").value,
-    options:{ data:{ display_name:name } }
+    options:{ data:{ display_name:name, username } }
   });
   $("authMsg").textContent = error ? "خطأ: " + arErr(error.message)
     : (d.session ? "تم إنشاء الحساب ✅" : "تم إنشاء الحساب، أكّد إيميلك ثم سجّل دخولك.");
@@ -97,6 +110,7 @@ async function init(user) {
   me = user;
   $("authCard").classList.add("hidden");
   $("app").classList.remove("hidden");
+  $("bottomNav").classList.remove("hidden");
   $("userBox").classList.remove("hidden");
   await loadAll();
 }
@@ -104,21 +118,27 @@ async function init(user) {
 async function loadAll() {
   const { data:prof } = await sb.from("profiles").select("*").eq("id", me.id).single();
   myProfile = prof;
-  $("userName").textContent = "👤 " + (prof?.display_name || me.email);
+  $("userName").innerHTML = "👤 " + (prof ? nameWithUser(prof) : esc(me.email)); renderUsernameBox();
   $("myCode").textContent = prof?.invite_code || "—";
 
   const { data:parts } = await sb.from("partnerships").select("*")
     .or(`requester_id.eq.${me.id},partner_id.eq.${me.id}`).order("created_at", { ascending:false });
-  partnership = (parts || []).find(p => p.status === "accepted") || null;
-  partner = null;
-  if (partnership) {
-    const pid = partnership.requester_id === me.id ? partnership.partner_id : partnership.requester_id;
-    const { data:pp } = await sb.from("profiles").select("*").eq("id", pid).single();
-    partner = pp;
+  allPartnerships = parts || [];
+  partnerships = allPartnerships.filter(p => p.status === "accepted").slice(0, MAX_PARTNERS);
+  const otherId = p => p.requester_id === me.id ? p.partner_id : p.requester_id;
+  const partnerIds = partnerships.map(otherId);
+  const pendingIds = allPartnerships.filter(p=>p.status==="pending").map(otherId);
+  const profIds = [...new Set([...partnerIds, ...pendingIds])];
+  let profMap = {};
+  if (profIds.length) {
+    const { data:pps } = await sb.from("profiles").select("*").in("id", profIds);
+    profMap = Object.fromEntries((pps||[]).map(x=>[x.id,x]));
   }
-  renderPartner(parts || []);
+  partners = partnerIds.map(id=>profMap[id]).filter(Boolean);
+  pendingProfiles = profMap;
+  renderPartner(allPartnerships);
 
-  const ids = partner ? [me.id, partner.id] : [me.id];
+  const ids = [me.id, ...partners.map(x=>x.id)];
   const [sched, invites, checkins, steps, brought, measures] = await Promise.all([
     sb.from("weekly_schedule").select("*").in("user_id", ids),
     sb.from("gym_invites").select("*").order("created_at", { ascending:false }).limit(20),
@@ -128,38 +148,61 @@ async function loadAll() {
     sb.from("body_measurements").select("*").in("user_id", ids).order("measured_at", { ascending:false })
   ]);
   data.schedule = (sched.data||[]).filter(r=>r.user_id===me.id);
-  data.partnerSchedule = (sched.data||[]).filter(r=>partner && r.user_id===partner.id);
   data.invites = invites.data || [];
   data.checkins = checkins.data || [];
   data.steps = steps.data || [];
   data.brought = brought.data || [];
-  data.measures = (measures.data||[]).filter(r=>r.user_id===me.id);
-  data.partnerMeasures = (measures.data||[]).filter(r=>partner && r.user_id===partner.id);
+  data.measures = measures.data||[];
   renderAll();
 }
 
-// ---------- الشريك ----------
+function renderUsernameBox(){
+  const box=$("usernameBox"); if(!box||!myProfile) return;
+  if(myProfile.username){ box.innerHTML=`<p>يوزرك: <strong dir="ltr">@${esc(myProfile.username)}</strong></p>`; return; }
+  box.innerHTML=`<form id="usernameForm" class="row"><input id="usernameInput" type="text" dir="ltr" placeholder="اختر يوزرك username" pattern="[A-Za-z0-9_]{3,20}" required><button class="btn primary" type="submit">احفظ اليوزر</button></form><p id="usernameMsg" class="msg"></p>`;
+  $("usernameForm").addEventListener("submit", async e=>{
+    e.preventDefault();
+    const username=$("usernameInput").value.trim().replace(/^@/,"");
+    if(!validUsername(username)) return ($("usernameMsg").textContent="يوزر غير صحيح: إنجليزي/أرقام/شرطة سفلية، ٣-٢٠ حرف.");
+    const {error}=await sb.from("profiles").update({username}).eq("id",me.id);
+    if(error){ $("usernameMsg").textContent = /duplicate|unique/i.test(error.message) ? "هذا اليوزر مأخوذ، اختر غيره." : "خطأ: "+arErr(error.message); return; }
+    myProfile.username=username; renderUsernameBox(); loadAll();
+  });
+}
+// ---------- الشركاء (إلى ٤) ----------
 function renderPartner(parts) {
-  $("partnerInfo").innerHTML = partner
-    ? `<p>شريكك: <strong>${esc(partner.display_name)}</strong> ✅ تشوفون تحدي بعض والمقارنة والدعوات بينكم.
-       <button class="btn small" id="unlinkBtn">فك الربط</button></p>`
-    : `<p class="muted">ما ربطت صاحبك بعد. عطه كود الدعوة حقك أو ابحث عنه تحت.</p>`;
-  const unlink = $("unlinkBtn");
-  if (unlink) unlink.onclick = async () => {
-    if (!confirm("تفك الربط مع صاحبك؟")) return;
-    await sb.from("partnerships").delete().eq("id", partnership.id); loadAll();
-  };
+  $("partnerCount").textContent = `(${partners.length}/${MAX_PARTNERS})`;
+  $("partnerInfo").innerHTML = partners.length
+    ? partners.map(pt => {
+        const rel = partnerships.find(x=>x.requester_id===pt.id||x.partner_id===pt.id);
+        return `<p>✅ <strong>${nameWithUser(pt)}</strong>
+          <button class="btn small" data-unlink="${rel?.id}">فك الربط</button></p>`;
+      }).join("")
+    : `<p class="muted">ما ربطت أصحابك بعد. عطهم كود الدعوة حقك أو ابحث عنهم تحت (إلى ${MAX_PARTNERS} شركاء).</p>`;
+  document.querySelectorAll("[data-unlink]").forEach(b => b.onclick = async () => {
+    if (!confirm("تفك الربط؟")) return;
+    await sb.from("partnerships").delete().eq("id", b.dataset.unlink); loadAll();
+  });
+  const full = partners.length >= MAX_PARTNERS;
+  $("partnerAddBtn").disabled = full;
+  $("partnerSearch").disabled = full;
+  if (full) $("partnerMsg").textContent = `وصلت حد ${MAX_PARTNERS} شركاء.`;
   const pending = parts.filter(p => p.status === "pending");
   $("partnerRequests").innerHTML = pending.length
     ? "<h3>طلبات ربط</h3>" + pending.map(p => {
         const incoming = p.partner_id === me.id;
-        return `<p>${incoming ? "وصلك طلب ربط" : "طلبك بانتظار القبول"}
+        const other = pendingProfiles[incoming ? p.requester_id : p.partner_id];
+        const who = other ? nameWithUser(other) : "شخص";
+        return `<p>${incoming ? `وصلك طلب ربط من <strong>${who}</strong>` : `طلبك إلى <strong>${who}</strong> بانتظار القبول`}
           ${incoming ? `<button class="btn small primary" data-accept="${p.id}">قبول</button>
                         <button class="btn small" data-reject="${p.id}">رفض</button>` : ""}</p>`;
       }).join("")
     : "";
   document.querySelectorAll("[data-accept]").forEach(b => b.onclick = async () => {
-    await sb.from("partnerships").update({ status:"accepted" }).eq("id", b.dataset.accept); loadAll();
+    if (partners.length >= MAX_PARTNERS) { $("partnerMsg").textContent = `وصلت حد ${MAX_PARTNERS} شركاء.`; return; }
+    const { error } = await sb.from("partnerships").update({ status:"accepted" }).eq("id", b.dataset.accept);
+    if (error) $("partnerMsg").textContent = "خطأ: " + arErr(error.message);
+    loadAll();
   });
   document.querySelectorAll("[data-reject]").forEach(b => b.onclick = async () => {
     await sb.from("partnerships").update({ status:"rejected" }).eq("id", b.dataset.reject); loadAll();
@@ -167,14 +210,19 @@ function renderPartner(parts) {
 }
 $("copyCodeBtn").addEventListener("click", () => {
   navigator.clipboard?.writeText(myProfile?.invite_code || "");
-  $("partnerMsg").textContent = "اننسخ الكود ✅ عطه صاحبك.";
+  $("partnerMsg").textContent = "اننسخ الكود ✅ عطه أصحابك.";
 });
 $("partnerForm").addEventListener("submit", async e => {
   e.preventDefault();
+  if (partners.length >= MAX_PARTNERS) return ($("partnerMsg").textContent = `وصلت حد ${MAX_PARTNERS} شركاء.`);
   const q = $("partnerSearch").value.trim();
   const { data:found } = await sb.from("profiles").select("*")
-    .or(`invite_code.eq.${q.toUpperCase()},email.eq.${q},display_name.eq.${q}`).neq("id", me.id).limit(1);
-  if (!found?.length) return ($("partnerMsg").textContent = "ما لقيت شخص بهالكود/الإيميل/الاسم. تأكد إنه سجّل حساب.");
+    .or(`invite_code.eq.${q.toUpperCase()},email.eq.${q},display_name.eq.${q},username.eq.${q.replace(/^@/, "")}`).neq("id", me.id).limit(1);
+  if (!found?.length) return ($("partnerMsg").textContent = "ما لقيت شخص بهاليوزر/الكود/الإيميل/الاسم. تأكد إنه سجّل حساب.");
+  const existing = allPartnerships.find(x=>x.requester_id===found[0].id||x.partner_id===found[0].id);
+  if (existing && existing.status !== "rejected")
+    return ($("partnerMsg").textContent = existing.status==="accepted" ? "هذا شريكك أصلًا ✅" : "فيه طلب ربط معلق معه.");
+  if (existing) await sb.from("partnerships").delete().eq("id", existing.id);
   const { error } = await sb.from("partnerships").insert({ requester_id:me.id, partner_id:found[0].id });
   $("partnerMsg").textContent = error ? "خطأ: " + arErr(error.message)
     : `انرسل طلب الربط إلى ${found[0].display_name}، ينتظر قبوله.`;
@@ -200,37 +248,40 @@ function streakFor(uid){
 }
 
 function jointStreak(){
-  if(!partner) return 0;
-  const mine=new Set(data.checkins.filter(c=>c.user_id===me.id).map(c=>c.checkin_date));
-  const theirs=new Set(data.checkins.filter(c=>c.user_id===partner.id).map(c=>c.checkin_date));
+  const all = members(); if (all.length < 2) return 0;
+  const sets = all.map(m=>new Set(data.checkins.filter(c=>c.user_id===m.id).map(c=>c.checkin_date)));
   let streak=0; const d=new Date(); const fmt=x=>x.toISOString().slice(0,10);
-  if(!(mine.has(fmt(d))&&theirs.has(fmt(d)))) d.setDate(d.getDate()-1);
-  while(mine.has(fmt(d))&&theirs.has(fmt(d))){streak++; d.setDate(d.getDate()-1);}
+  if(!sets.every(x=>x.has(fmt(d)))) d.setDate(d.getDate()-1);
+  while(sets.every(x=>x.has(fmt(d)))){streak++; d.setDate(d.getDate()-1);}
   return streak;
 }
 function renderCompare() {
-  const mine = pointsFor(me.id);
-  if (!partner) {
-    $("bannerText").textContent = "اربط صاحبك عشان يبدأ التحدي 💪";
-    $("bannerScore").textContent = `${myProfile.display_name}: ${mine.total} نقطة`;
-    $("compareBox").innerHTML = `<p class="muted">نقاطك الحين ${mine.total} — 🔥 ستريكك ${streakFor(me.id)} يوم. اربط صاحبك وتظهر المقارنة هنا.</p>`;
+  const ranked = members().map(m=>({ prof:m, pts:pointsFor(m.id), streak:streakFor(m.id) }))
+    .sort((a,b)=>b.pts.total-a.pts.total);
+  const streakLines = `🔥 ستريككم سوا: ${jointStreak()} يوم<br>` +
+    ranked.map(r=>`🔥 ${esc(r.prof.display_name)}: ${r.streak} يوم`).join(" — ");
+  if (!partners.length) {
+    $("bannerText").textContent = "اربط أصحابك عشان يبدأ التحدي 💪";
+    $("bannerScore").innerHTML = `${streakLines}<br>${esc(myProfile.display_name)}: ${ranked[0].pts.total} نقطة`;
+    $("compareBox").innerHTML = `<p class="muted">نقاطك الحين ${ranked[0].pts.total}. اربط أصحابك (إلى ${MAX_PARTNERS}) وتظهر المقارنة هنا.</p>`;
     return;
   }
-  const theirs = pointsFor(partner.id);
-  $("bannerText").textContent = mine.total === theirs.total
-    ? "متعادلين 🤝 من يكسّر التعادل؟"
-    : `${mine.total > theirs.total ? myProfile.display_name : partner.display_name} أرجل من ${mine.total > theirs.total ? partner.display_name : myProfile.display_name} 🔥`;
-  $("bannerScore").innerHTML = `🔥 ستريككم سوا: ${jointStreak()} يوم<br>🔥 ${esc(myProfile.display_name)}: ${streakFor(me.id)} يوم — ${esc(partner.display_name)}: ${streakFor(partner.id)} يوم<br>${esc(myProfile.display_name)} ${mine.total} — ${theirs.total} ${esc(partner.display_name)}`;
-  const row = (label,a,b) => `<tr><td>${label}</td><td>${a}</td><td>${b}</td></tr>`;
-  const todaySteps = uid => data.steps.find(s=>s.user_id===uid && s.log_date===todayStr())?.steps ?? 0;
+  const top = ranked[0], second = ranked[1];
+  $("bannerText").textContent = top.pts.total === second.pts.total
+    ? "متعادلين في الصدارة 🤝 من يكسّر التعادل؟"
+    : `${top.prof.display_name} أرجل من الكل 🔥`;
+  $("bannerScore").innerHTML = `${streakLines}<br>` +
+    ranked.map(r=>`${esc(r.prof.display_name)} ${r.pts.total}`).join(" — ");
+  const todaySteps = uid => data.steps.find(x=>x.user_id===uid && x.log_date===todayStr())?.steps ?? 0;
+  const row = (label, fn) => `<tr><td>${label}</td>${ranked.map(r=>`<td>${fn(r)}</td>`).join("")}</tr>`;
   $("compareBox").innerHTML = `<table>
-    <tr><th></th><th>${esc(myProfile.display_name)}</th><th>${esc(partner.display_name)}</th></tr>
-    ${row("المجموع", mine.total, theirs.total)}
-    ${row("حضور (نقاط)", mine.checkinPts, theirs.checkinPts)}
-    ${row("خطوات (نقاط)", mine.stepPts, theirs.stepPts)}
-    ${row("خطوات اليوم", todaySteps(me.id).toLocaleString("ar"), todaySteps(partner.id).toLocaleString("ar"))}
-    ${row("أشياء جابها", mine.broughtPts, theirs.broughtPts)}
-    ${row("🔥 الستريك (أيام)", streakFor(me.id), streakFor(partner.id))}
+    <tr><th>الترتيب</th>${ranked.map((r,i)=>`<th>${i+1}. ${nameWithUser(r.prof)}</th>`).join("")}</tr>
+    ${row("المجموع", r=>r.pts.total)}
+    ${row("حضور (نقاط)", r=>r.pts.checkinPts)}
+    ${row("خطوات (نقاط)", r=>r.pts.stepPts)}
+    ${row("خطوات اليوم", r=>todaySteps(r.prof.id).toLocaleString("ar"))}
+    ${row("أشياء جابها", r=>r.pts.broughtPts)}
+    ${row("🔥 الستريك (أيام)", r=>r.streak)}
   </table>`;
 }
 
@@ -242,16 +293,21 @@ function renderToday() {
   const wd = new Date().getDay();
   $("todayLabel").textContent = `— ${DAYS[wd]} ${todayStr()}`;
   $("todayWorkout").textContent = workoutOf(data.schedule, wd);
-  $("inviteBtn").disabled = !partner;
-  $("inviteBtn").textContent = partner
-    ? `موعد النادي اليوم — ارسل دعوة إلى ${partner.display_name}`
-    : "اربط صاحبك أولًا عشان ترسل دعوة";
-  const statusPill = s => s==="accepted" ? '<span class="pill ok">مقبولة</span>'
-    : s==="rejected" ? '<span class="pill no">مرفوضة</span>' : '<span class="pill wait">معلقة</span>';
+  $("inviteBtn").disabled = !partners.length;
+  $("inviteBtn").textContent = partners.length
+    ? "موعد النادي اليوم — ارسل دعوة"
+    : "اربط أصحابك أولًا عشان ترسل دعوة";
+  $("inviteTargets").innerHTML = partners.length
+    ? `<p class="muted small">الدعوة تروح لـ:</p>` + partners.map(pt =>
+        `<label class="invite-target"><input type="checkbox" data-invite-target="${pt.id}" checked> ${nameWithUser(pt)}</label>`).join("")
+    : "";
+  const nameOf = id => id===me.id ? "أنت" : (partners.find(x=>x.id===id)?.display_name || "صاحبك");
+  const statusPill = st => st==="accepted" ? '<span class="pill ok">مقبولة</span>'
+    : st==="rejected" ? '<span class="pill no">مرفوضة</span>' : '<span class="pill wait">معلقة</span>';
   $("invitesList").innerHTML = data.invites.length
     ? "<h3>الدعوات</h3>" + data.invites.map(inv => {
         const mine = inv.sender_id === me.id;
-        return `<p>${mine ? "أرسلت دعوة" : "وصلك دعوة"} — ${esc(inv.workout||"تمرين")} (${inv.invite_date}) ${statusPill(inv.status)}
+        return `<p>${mine ? `أرسلت دعوة إلى ${esc(nameOf(inv.receiver_id))}` : `وصلك دعوة من ${esc(nameOf(inv.sender_id))}`} — ${esc(inv.workout||"تمرين")} (${inv.invite_date}) ${statusPill(inv.status)}
           ${!mine && inv.status==="pending"
             ? `<button class="btn small primary" data-inv-accept="${inv.id}">قبول</button>
                <button class="btn small" data-inv-reject="${inv.id}">رفض</button>` : ""}</p>`;
@@ -265,18 +321,24 @@ function renderToday() {
   });
 }
 $("inviteBtn").addEventListener("click", async () => {
-  if (!partner) return;
-  const { data:inv, error } = await sb.from("gym_invites").insert({
-    sender_id:me.id, receiver_id:partner.id, invite_date:todayStr(),
-    workout: workoutOf(data.schedule, new Date().getDay())
-  }).select("id").single();
-  if (!error && inv) sb.functions.invoke("send-invite-push", { body:{ invite_id: inv.id } }).catch(()=>{});
-  $("inviteMsg").textContent = error
-    ? (error.message.includes("duplicate") ? "أرسلت دعوة اليوم خلاص." : "خطأ: " + arErr(error.message))
-    : "انرسلت الدعوة ✅";
+  const targets = [...document.querySelectorAll("[data-invite-target]:checked")].map(x=>x.dataset.inviteTarget);
+  if (!targets.length) return ($("inviteMsg").textContent = "اختر واحد على الأقل.");
+  let sent = 0, dup = 0, failed = 0;
+  for (const rid of targets) {
+    const { data:inv, error } = await sb.from("gym_invites").insert({
+      sender_id:me.id, receiver_id:rid, invite_date:todayStr(),
+      workout: workoutOf(data.schedule, new Date().getDay())
+    }).select("id").single();
+    if (error) { error.message.includes("duplicate") ? dup++ : failed++; continue; }
+    sent++;
+    if (inv) sb.functions.invoke("send-invite-push", { body:{ invite_id: inv.id } }).catch(()=>{});
+  }
+  $("inviteMsg").textContent =
+    (sent ? `انرسلت الدعوة إلى ${sent} ✅ ` : "") +
+    (dup ? `(${dup} أرسلت لهم اليوم خلاص) ` : "") +
+    (failed ? `(${failed} فشلت)` : "");
   loadAll();
 });
-
 
 // ---------- إشعارات Push ----------
 const urlB64ToUint8 = b64 => {
@@ -305,7 +367,7 @@ async function enablePush() {
     const { error } = await sb.from("push_subscriptions").upsert(
       { user_id: me.id, endpoint: json.endpoint, subscription: json, updated_at: new Date().toISOString() },
       { onConflict: "endpoint" });
-    msg.textContent = error ? "خطأ: " + arErr(error.message) : "فعّلت الإشعارات ✅ بتوصلك دعوات صاحبك.";
+    msg.textContent = error ? "خطأ: " + arErr(error.message) : "فعّلت الإشعارات ✅ بتوصلك دعوات أصحابك.";
     if (!error) $("pushBtn").textContent = "🔔 الإشعارات مفعّلة";
   } catch (e) {
     msg.textContent = "ما قدرت أفعّل الإشعارات: " + e.message;
@@ -316,29 +378,29 @@ if ($("pushBtn")) $("pushBtn").addEventListener("click", enablePush);
 // ---------- التحدي ----------
 function renderChallenge() {
   const t = todayStr();
-  const myCheckin = data.checkins.find(c=>c.user_id===me.id && c.checkin_date===t);
-  const partnerCheckin = partner && data.checkins.find(c=>c.user_id===partner.id && c.checkin_date===t);
-  $("checkinBox").innerHTML =
-    (myCheckin ? `<p>✅ أكّدت حضورك اليوم.${myCheckin.photo_data?`<img class="photo" src="${myCheckin.photo_data}">`:""}</p>`
-               : `<p class="muted">ما أكّدت حضورك اليوم بعد (+10 نقاط).</p>`) +
-    (partner ? `<p>${esc(partner.display_name)}: ${partnerCheckin ? "حضر اليوم ✅" : "ما حضر بعد"}</p>` : "");
+  $("checkinBox").innerHTML = members().map(m => {
+    const c = data.checkins.find(x=>x.user_id===m.id && x.checkin_date===t);
+    const who = m.id===me.id ? "أنت" : esc(m.display_name);
+    return `<p>${c ? "✅" : "⏳"} ${who}: ${c ? "حضر اليوم" : "ما حضر بعد"}${m.id===me.id && !c ? " (+10 نقاط)" : ""}${c?.photo_data && m.id===me.id ? `<img class="photo" src="${c.photo_data}">` : ""}</p>`;
+  }).join("");
 
-  const stepBar = (label, uid) => {
-    const s = data.steps.find(x=>x.user_id===uid && x.log_date===t);
-    const n = s?.steps ?? 0;
-    return `<p>${esc(label)}: <strong>${n.toLocaleString("ar")}</strong> / 10,000 خطوة</p>
+  const stepBar = m => {
+    const st = data.steps.find(x=>x.user_id===m.id && x.log_date===t);
+    const n = st?.steps ?? 0;
+    return `<p>${esc(m.display_name)}: <strong>${n.toLocaleString("ar")}</strong> / 10,000 خطوة</p>
       <div class="progress"><div style="width:${Math.min(100,n/100)}%"></div></div>
-      ${s?.proof_photo ? `<img class="photo" src="${s.proof_photo}">` : ""}`;
+      ${st?.proof_photo && m.id===me.id ? `<img class="photo" src="${st.proof_photo}">` : ""}`;
   };
-  $("stepsBox").innerHTML = stepBar(myProfile.display_name, me.id)
-    + (partner ? stepBar(partner.display_name, partner.id) : "");
+  $("stepsBox").innerHTML = members().map(stepBar).join("");
 
   $("broughtBox").innerHTML = ITEMS.map(item => {
-    const mine = data.brought.find(b=>b.user_id===me.id && b.item_type===item.key && b.brought_date===t);
-    const theirs = partner && data.brought.find(b=>b.user_id===partner.id && b.item_type===item.key && b.brought_date===t);
+    const todays = data.brought.filter(b=>b.item_type===item.key && b.brought_date===t);
+    const mine = todays.find(b=>b.user_id===me.id);
+    const bringer = todays[0];
+    const bringerProf = bringer && members().find(m=>m.id===bringer.user_id);
     return `<div class="brought-item"><div class="icon">${item.icon}</div><strong>${item.name}</strong>
       ${mine ? `<p>✅ أنت جبتها (+1)</p><button class="btn small" data-undo="${mine.id}">تراجع</button>`
-        : theirs ? `<p>${esc(partner.display_name)} جابها (+1 له)</p>`
+        : bringer ? `<p>${esc(bringerProf?.display_name || "واحد من المجموعة")} جابها (+1 له)</p>`
         : `<button class="btn primary" data-bring="${item.key}">أنا أجيبها</button>`}
     </div>`;
   }).join("");
@@ -405,12 +467,14 @@ $("saveScheduleBtn").addEventListener("click", async () => {
 
 // ---------- القياسات ----------
 function renderMeasures() {
-  const table = (label, rows) => rows.length
-    ? `<h3>${esc(label)}</h3><table><tr><th>التاريخ</th><th>الوزن</th><th>الطول</th><th>الدهون</th></tr>
-       ${rows.map(m=>`<tr><td>${m.measured_at}</td><td>${m.weight_kg??"—"}</td><td>${m.height_cm??"—"}</td><td>${m.body_fat_pct??"—"}%</td></tr>`).join("")}</table>`
-    : `<p class="muted">${esc(label)}: ما سجّل قياسات بعد.</p>`;
-  $("measureBox").innerHTML = table(myProfile.display_name, data.measures)
-    + (partner ? table(partner.display_name, data.partnerMeasures) : "");
+  const table = m => {
+    const rows = data.measures.filter(x=>x.user_id===m.id);
+    return rows.length
+      ? `<h3>${nameWithUser(m)}</h3><table><tr><th>التاريخ</th><th>الوزن</th><th>الطول</th><th>الدهون</th></tr>
+         ${rows.map(x=>`<tr><td>${x.measured_at}</td><td>${x.weight_kg??"—"}</td><td>${x.height_cm??"—"}</td><td>${x.body_fat_pct??"—"}%</td></tr>`).join("")}</table>`
+      : `<p class="muted">${esc(m.display_name)}: ما سجّل قياسات بعد.</p>`;
+  };
+  $("measureBox").innerHTML = members().map(table).join("");
   $("mDate").value = todayStr();
 }
 $("measureForm").addEventListener("submit", async e => {
