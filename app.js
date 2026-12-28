@@ -151,7 +151,7 @@ async function loadAll() {
   const ids = [me.id, ...partners.map(x=>x.id)];
   const [sched, invites, checkins, steps, brought, measures, weights, nutGoals, nutLogs] = await Promise.all([
     sb.from("weekly_schedule").select("*").in("user_id", ids),
-    sb.from("gym_invites").select("*").order("created_at", { ascending:false }).limit(20),
+    sb.from("gym_invites").select("*").or(`sender_id.in.(${ids.join(",")}),receiver_id.in.(${ids.join(",")})`).order("created_at", { ascending:false }).limit(1000),
     sb.from("checkins").select("*").in("user_id", ids),
     sb.from("step_logs").select("*").in("user_id", ids),
     sb.from("brought_items").select("*").in("user_id", ids),
@@ -293,16 +293,22 @@ function streakFor(uid){
 
 function jointStreak(){
   const all = members(); if (all.length < 2) return 0;
-  const sets = all.map(m=>new Set(data.checkins.filter(c=>c.user_id===m.id).map(c=>c.checkin_date)));
+  const ids = new Set(all.map(m=>m.id));
+  const attended = all.map(m=>new Set(data.checkins.filter(c=>c.user_id===m.id).map(c=>c.checkin_date)));
+  // يوم الستريك المشترك: الكل حضروا + كل واحد قبل دعوة اليوم (المرسِل يعتبر مقبولًا له)
+  const inviteOk = (uid, day) => data.invites.some(inv =>
+    inv.invite_date === day && ids.has(inv.sender_id) && ids.has(inv.receiver_id) &&
+    (inv.sender_id === uid || (inv.receiver_id === uid && inv.status === "accepted")));
+  const qualifies = day => all.every((m,i)=> attended[i].has(day) && inviteOk(m.id, day));
   let streak=0; const d=new Date(); const fmt=x=>x.toISOString().slice(0,10);
-  if(!sets.every(x=>x.has(fmt(d)))) d.setDate(d.getDate()-1);
-  while(sets.every(x=>x.has(fmt(d)))){streak++; d.setDate(d.getDate()-1);}
+  if(!qualifies(fmt(d))) d.setDate(d.getDate()-1);
+  while(qualifies(fmt(d))){streak++; d.setDate(d.getDate()-1);}
   return streak;
 }
 function renderCompare() {
   const ranked = members().map(m=>({ prof:m, pts:pointsFor(m.id), streak:streakFor(m.id) }))
     .sort((a,b)=>b.pts.total-a.pts.total);
-  const streakLines = `🔥 ستريككم سوا: ${jointStreak()} يوم<br>` +
+  const streakLines = `🔥 ستريككم سوا: ${jointStreak()} يوم<br><span class="muted small">يزيد بس إذا الكل حضروا وقبلوا دعوة اليوم (المرسِل محسوب)</span><br>` +
     ranked.map(r=>`🔥 ${esc(r.prof.display_name)}: ${r.streak} يوم`).join(" — ");
   if (!partners.length) {
     $("bannerText").textContent = "اربط أصحابك عشان يبدأ التحدي 💪";
@@ -350,7 +356,7 @@ function renderToday() {
   const statusPill = st => st==="accepted" ? '<span class="pill ok">مقبولة</span>'
     : st==="rejected" ? '<span class="pill no">مرفوضة</span>' : '<span class="pill wait">معلقة</span>';
   $("invitesList").innerHTML = data.invites.length
-    ? "<h3>الدعوات</h3>" + data.invites.map(inv => {
+    ? "<h3>الدعوات</h3>" + data.invites.slice(0,20).map(inv => {
         const mine = inv.sender_id === me.id;
         return `<p>${mine ? `أرسلت دعوة إلى ${esc(nameOf(inv.receiver_id))}` : `وصلك دعوة من ${esc(nameOf(inv.sender_id))}`} — ${esc(inv.workout||"تمرين")} (${inv.invite_date}) ${statusPill(inv.status)}
           ${!mine && inv.status==="pending"
