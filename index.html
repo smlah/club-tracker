@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>متعقب النادي والتحدي</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <h1>🏋️ متعقب النادي والتحدي</h1>
+  <div id="userBox" class="hidden">
+    <span id="userName"></span>
+    <button id="logoutBtn" class="btn ghost">تسجيل خروج</button>
+  </div>
+</header>
+
+<div id="setupNotice" class="card warn hidden">
+  ⚠️ لم يتم إعداد Supabase بعد: افتح <code>config.js</code> وضع رابط المشروع ومفتاح anon، وشغّل <code>schema.sql</code> في Supabase. التفاصيل في README.
+</div>
+
+<!-- تسجيل الدخول / حساب جديد -->
+<section id="authCard" class="card">
+  <h2>تسجيل الدخول</h2>
+  <form id="authForm">
+    <label>الاسم (للحساب الجديد)<input id="authName" type="text" placeholder="اسمك"></label>
+    <label>الإيميل<input id="authEmail" type="email" required placeholder="you@email.com"></label>
+    <label>كلمة المرور<input id="authPassword" type="password" required minlength="6" placeholder="••••••••"></label>
+    <div class="row">
+      <button type="submit" class="btn primary" id="loginBtn">دخول</button>
+      <button type="button" class="btn" id="signupBtn">حساب جديد</button>
+    </div>
+    <p id="authMsg" class="msg"></p>
+  </form>
+</section>
+
+<main id="app" class="hidden">
+  <!-- بانر التحدي -->
+  <section class="banner card">
+    <div id="bannerText">اربط صاحبك عشان يبدأ التحدي 💪</div>
+    <div id="bannerScore" class="score"></div>
+  </section>
+
+  <!-- الشريك -->
+  <section class="card">
+    <h2>👥 صاحبك في التحدي</h2>
+    <div id="partnerInfo"></div>
+    <p>كود الدعوة حقك: <strong id="myCode" class="code"></strong>
+      <button class="btn small" id="copyCodeBtn">نسخ</button></p>
+    <form id="partnerForm" class="row">
+      <input id="partnerSearch" type="text" placeholder="كود دعوة صاحبك أو إيميله أو اسمه" required>
+      <button class="btn primary" type="submit">ارسل طلب ربط</button>
+    </form>
+    <div id="partnerRequests"></div>
+    <p id="partnerMsg" class="msg"></p>
+  </section>
+
+  <!-- اليوم -->
+  <section class="card">
+    <h2>📅 تمرين اليوم <span id="todayLabel" class="muted"></span></h2>
+    <div id="todayWorkout" class="big"></div>
+    <button id="inviteBtn" class="btn primary big-btn">موعد النادي اليوم — ارسل دعوة لصاحبك</button>
+    <div id="invitesList"></div>
+    <p id="inviteMsg" class="msg"></p>
+  </section>
+
+  <!-- المقارنة والتقييم -->
+  <section class="card">
+    <h2>🏆 المقارنة والتقييم</h2>
+    <div id="compareBox"></div>
+    <p class="muted small">النقاط: حضور بصورة كاميرا +10، كل 1,000 خطوة +1 (حد أقصى +10 باليوم)، وكل شي تجيبه (بور/كرياتين/مويا) +1.</p>
+  </section>
+
+  <!-- التحدي -->
+  <section class="card">
+    <h2>🔥 تحدي اليوم</h2>
+
+    <h3>حضور النادي بصورة كاميرا مباشرة</h3>
+    <div id="checkinBox"></div>
+    <video id="camVideo" class="hidden" autoplay playsinline></video>
+    <div class="row">
+      <button id="camStartBtn" class="btn">📷 افتح الكاميرا</button>
+      <button id="camShotBtn" class="btn primary hidden">التقط وأكّد الحضور</button>
+      <label class="btn file-btn">أو صوّر من الجوال<input id="checkinFile" type="file" accept="image/*" capture="environment" hidden></label>
+    </div>
+
+    <h3>خطوات اليوم (يدوي + صورة إثبات)</h3>
+    <form id="stepsForm">
+      <div class="row">
+        <input id="stepsInput" type="number" min="0" max="200000" placeholder="عدد الخطوات" required>
+        <label class="btn file-btn">صورة إثبات<input id="stepsProof" type="file" accept="image/*" hidden></label>
+        <button class="btn primary" type="submit">احفظ الخطوات</button>
+      </div>
+      <p class="muted small">الهدف 10,000 خطوة يوميًا. صورة الإثبات من تطبيق صحتي أو ساعتك.</p>
+    </form>
+    <div id="stepsBox"></div>
+
+    <h3>مين يجيب اليوم؟ (النقطة للي يجيب)</h3>
+    <div id="broughtBox" class="brought-grid"></div>
+    <p id="challengeMsg" class="msg"></p>
+  </section>
+
+  <!-- الجدول الأسبوعي -->
+  <section class="card">
+    <h2>🗓️ الجدول الأسبوعي</h2>
+    <div id="scheduleBox"></div>
+    <button id="saveScheduleBtn" class="btn primary">احفظ الجدول</button>
+  </section>
+
+  <!-- القياسات -->
+  <section class="card">
+    <h2>📏 الوزن والطول ونسبة الدهون</h2>
+    <form id="measureForm" class="row wrap">
+      <input id="mDate" type="date" required>
+      <input id="mWeight" type="number" step="0.1" min="0" placeholder="الوزن كجم">
+      <input id="mHeight" type="number" step="0.1" min="0" placeholder="الطول سم">
+      <input id="mFat" type="number" step="0.1" min="0" max="100" placeholder="الدهون %">
+      <button class="btn primary" type="submit">سجّل</button>
+    </form>
+    <div id="measureBox"></div>
+  </section>
+</main>
+
+<footer class="muted small">نسخة عامة — كل شخص يسجل ويربط صاحبه بكود الدعوة ويتحدون بعض.</footer>
+<script src="app.js"></script>
+</body>
+</html>
