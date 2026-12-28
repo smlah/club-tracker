@@ -174,12 +174,21 @@ function pointsFor(uid) {
   const broughtPts = data.brought.filter(b=>b.user_id===uid).length;
   return { checkinPts, stepPts, broughtPts, total: checkinPts + stepPts + broughtPts };
 }
+
+function streakFor(uid){
+  const days=new Set(data.checkins.filter(c=>c.user_id===uid).map(c=>c.checkin_date));
+  let streak=0; const d=new Date();
+  const fmt=x=>x.toISOString().slice(0,10);
+  if(!days.has(fmt(d))) d.setDate(d.getDate()-1);
+  while(days.has(fmt(d))){streak++; d.setDate(d.getDate()-1);}
+  return streak;
+}
 function renderCompare() {
   const mine = pointsFor(me.id);
   if (!partner) {
     $("bannerText").textContent = "اربط صاحبك عشان يبدأ التحدي 💪";
     $("bannerScore").textContent = `${myProfile.display_name}: ${mine.total} نقطة`;
-    $("compareBox").innerHTML = `<p class="muted">نقاطك الحين ${mine.total}. اربط صاحبك وتظهر المقارنة هنا.</p>`;
+    $("compareBox").innerHTML = `<p class="muted">نقاطك الحين ${mine.total} — 🔥 ستريكك ${streakFor(me.id)} يوم. اربط صاحبك وتظهر المقارنة هنا.</p>`;
     return;
   }
   const theirs = pointsFor(partner.id);
@@ -196,6 +205,7 @@ function renderCompare() {
     ${row("خطوات (نقاط)", mine.stepPts, theirs.stepPts)}
     ${row("خطوات اليوم", todaySteps(me.id).toLocaleString("ar"), todaySteps(partner.id).toLocaleString("ar"))}
     ${row("أشياء جابها", mine.broughtPts, theirs.broughtPts)}
+    ${row("🔥 الستريك (أيام)", streakFor(me.id), streakFor(partner.id))}
   </table>`;
 }
 
