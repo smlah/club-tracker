@@ -742,7 +742,8 @@ function renderWeights() {
   const wdToday = new Date().getDay();
   box.innerHTML = (data.weightsError
     ? `<p class="msg">⚠️ جدول الأوزان غير مهيأ بعد في قاعدة البيانات (schema-weights.sql).</p>` : "")
-    + DAYS.map((d, wd) => {
+    + [wdToday, ...DAYS.map((_, wd) => wd).filter(wd => wd !== wdToday)].map(wd => {
+      const d = DAYS[wd];
       const devices = devicesForDay(wd);
       if (!devices.length && wd >= 5) return "";
       const rows = devices.map(device => {
@@ -765,12 +766,14 @@ function renderWeights() {
           </div>
         </div>`;
       }).join("");
-      return `<h3>${d}${wd===wdToday ? " (اليوم)" : ""} — ${esc(workoutOf(data.schedule, wd))}</h3>
-        ${rows || '<p class="muted small">ما فيه أجهزة لهذا اليوم.</p>'}
+      const inner = `${rows || '<p class="muted small">ما فيه أجهزة لهذا اليوم.</p>'}
         <form class="row" data-add-device="${wd}">
           <input type="text" placeholder="أضف جهاز جديد لهذا اليوم" maxlength="60" required>
           <button class="btn small" type="submit">➕ أضف جهاز</button>
         </form>`;
+      if (wd === wdToday)
+        return `<div class="today-devices"><h3>🔥 اليوم ${d} — ${esc(workoutOf(data.schedule, wd))}</h3>${inner}</div>`;
+      return `<details class="other-day"><summary>${d} — ${esc(workoutOf(data.schedule, wd))}</summary>${inner}</details>`;
     }).join("");
 
   box.querySelectorAll("[data-weight-save]").forEach(b => b.onclick = async () => {

@@ -66,3 +66,6 @@ select{width:100%;padding:11px;border-radius:10px;border:1px solid #475569;backg
 
 .nutrition-row{background:#0f172a;border:1px solid #334155;border-radius:14px;padding:12px;margin-bottom:10px}
 .nutrition-pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.today-devices{border:2px solid #ff7a00;border-radius:14px;padding:10px;margin-bottom:14px}
+.other-day{margin:8px 0;border:1px solid var(--border,#333);border-radius:12px;padding:8px 10px}
+.other-day summary{cursor:pointer;font-weight:700;padding:6px 0}
