@@ -88,6 +88,18 @@
     </form>
     <div id="stepsCheckBox" class="hidden"><p id="stepsCheckMsg" class="msg"></p><div class="progress"><div id="stepsCheckBar" style="width:0%"></div></div></div>
     <div id="stepsBox"></div>
+    <h3>🍗 إقفال الاحتياج اليوم (+2 لكل إقفال)</h3>
+    <p class="muted small">سجّل أكلك الفعلي اليوم: تقفّل بروتينك إذا وصلت ٩٥٪ من هدفك أو أكثر، وتقفّل سعراتك وكاربك إذا كنت ضمن ±١٠٪ من الهدف. هدفك يجي من حاسبة الاحتياج في «جدولي».</p>
+    <form id="nutritionForm">
+      <div class="row wrap">
+        <label class="calc-field">بروتينك اليوم (غ)<input id="nutProtein" type="number" min="0" max="1000" placeholder="١٥٠" required></label>
+        <label class="calc-field">سعراتك اليوم<input id="nutCalories" type="number" min="0" max="20000" placeholder="٢٢٠٠" required></label>
+        <label class="calc-field">كاربك اليوم (غ)<input id="nutCarbs" type="number" min="0" max="2000" placeholder="٢٠٠" required></label>
+      </div>
+      <button class="btn primary" type="submit" id="nutritionSaveBtn">احفظ إقفال اليوم</button>
+      <p id="nutritionMsg" class="msg"></p>
+    </form>
+    <div id="nutritionBox"></div>
     <h3>مين يجيب اليوم؟ (النقطة للي يجيب)</h3>
     <div id="broughtBox" class="brought-grid"></div>
     <p id="challengeMsg" class="msg"></p>
@@ -109,7 +121,7 @@
   <section class="card">
     <h2>🏆 الترتيب والمقارنة</h2>
     <div id="compareBox"></div>
-    <p class="muted small">النقاط: حضور بصورة كاميرا +10، كل 1,000 خطوة +1 (حد أقصى +10 باليوم)، وكل شي تجيبه (بور/كرياتين/مويا) +1.</p>
+    <p class="muted small">النقاط: حضور بصورة كاميرا +10، كل 1,000 خطوة +1 (حد أقصى +10 باليوم)، وكل شي تجيبه (بور/كرياتين/مويا) +1، وإقفال البروتين/السعرات/الكارب +2 لكل واحد.</p>
   </section>
   <section class="card">
     <h2>📏 الوزن والطول ونسبة الدهون</h2>

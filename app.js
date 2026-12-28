@@ -42,7 +42,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 let me = null, myProfile = null, partners = [], partnerships = [], allPartnerships = [], pendingProfiles = {};
 const MAX_PARTNERS = 4;
 const members = () => [myProfile, ...partners].filter(Boolean);
-let data = { schedule:[], invites:[], checkins:[], steps:[], brought:[], measures:[], weights:[], weightsError:null };
+let data = { schedule:[], invites:[], checkins:[], steps:[], brought:[], measures:[], weights:[], weightsError:null, nutritionGoals:[], nutritionLogs:[], nutritionError:null };
 
 if (!configured) $("setupNotice").classList.remove("hidden");
 
@@ -148,14 +148,16 @@ async function loadAll() {
   renderPartner(allPartnerships);
 
   const ids = [me.id, ...partners.map(x=>x.id)];
-  const [sched, invites, checkins, steps, brought, measures, weights] = await Promise.all([
+  const [sched, invites, checkins, steps, brought, measures, weights, nutGoals, nutLogs] = await Promise.all([
     sb.from("weekly_schedule").select("*").in("user_id", ids),
     sb.from("gym_invites").select("*").order("created_at", { ascending:false }).limit(20),
     sb.from("checkins").select("*").in("user_id", ids),
     sb.from("step_logs").select("*").in("user_id", ids),
     sb.from("brought_items").select("*").in("user_id", ids),
     sb.from("body_measurements").select("*").in("user_id", ids).order("measured_at", { ascending:false }),
-    sb.from("exercise_weights").select("*").in("user_id", ids)
+    sb.from("exercise_weights").select("*").in("user_id", ids),
+    sb.from("nutrition_goals").select("*").in("user_id", ids),
+    sb.from("nutrition_logs").select("*").in("user_id", ids)
   ]);
   data.schedule = (sched.data||[]).filter(r=>r.user_id===me.id);
   data.invites = invites.data || [];
@@ -165,6 +167,10 @@ async function loadAll() {
   data.measures = measures.data||[];
   data.weights = weights.data || [];
   data.weightsError = weights.error || null;
+  data.nutritionGoals = nutGoals.data || [];
+  data.nutritionLogs = nutLogs.data || [];
+  data.nutritionError = nutGoals.error || nutLogs.error || null;
+  await migrateLocalGoal();
   renderAll();
 }
 
@@ -242,12 +248,37 @@ $("partnerForm").addEventListener("submit", async e => {
 });
 
 // ---------- النقاط والمقارنة ----------
+// ---------- إقفال الاحتياج: بروتين/سعرات/كارب ----------
+const NUTRITION_PTS = 2; // نقاط كل إقفال
+const nutritionGoalOf = uid => data.nutritionGoals.find(g => g.user_id === uid) || null;
+// حالة إقفال سجل يوم واحد مقابل هدفه (الهدف محفوظ مع السجل وقت التسجيل عشان تغيير الهدف لاحقًا ما يغيّر نقاط الأيام الماضية)
+function nutritionStatus(log, goal) {
+  if (!log) return null;
+  const pt = Number(log.protein_target ?? goal?.protein_target) || 0;
+  const ct = Number(log.calories_target ?? goal?.calories_target) || 0;
+  const kt = Number(log.carbs_target ?? goal?.carbs_target) || 0;
+  const within10 = (actual, target) => target > 0 && actual >= target * 0.9 && actual <= target * 1.1;
+  const protein = pt > 0 && Number(log.protein_g) >= pt * 0.95;
+  const calories = within10(Number(log.calories), ct);
+  const carbs = within10(Number(log.carbs_g), kt);
+  return { protein, calories, carbs,
+           proteinTarget: pt, caloriesTarget: ct, carbsTarget: kt,
+           pts: (protein + calories + carbs) * NUTRITION_PTS };
+}
+function nutritionPtsFor(uid) {
+  const goal = nutritionGoalOf(uid);
+  return data.nutritionLogs.filter(l => l.user_id === uid)
+    .reduce((sum, l) => sum + (nutritionStatus(l, goal)?.pts || 0), 0);
+}
+
 function pointsFor(uid) {
   const checkinPts = data.checkins.filter(c=>c.user_id===uid).length * 10;
   const stepPts = data.steps.filter(s=>s.user_id===uid)
     .reduce((sum,s)=>sum + Math.min(10, Math.floor(s.steps/1000)), 0);
   const broughtPts = data.brought.filter(b=>b.user_id===uid).length;
-  return { checkinPts, stepPts, broughtPts, total: checkinPts + stepPts + broughtPts };
+  const nutritionPts = nutritionPtsFor(uid);
+  return { checkinPts, stepPts, broughtPts, nutritionPts,
+           total: checkinPts + stepPts + broughtPts + nutritionPts };
 }
 
 function streakFor(uid){
@@ -293,6 +324,7 @@ function renderCompare() {
     ${row("خطوات (نقاط)", r=>r.pts.stepPts)}
     ${row("خطوات اليوم", r=>todaySteps(r.prof.id).toLocaleString("ar"))}
     ${row("أشياء جابها", r=>r.pts.broughtPts)}
+    ${row("🍗 إقفال الاحتياج (نقاط)", r=>r.pts.nutritionPts)}
     ${row("🔥 الستريك (أيام)", r=>r.streak)}
   </table>`;
 }
@@ -427,8 +459,62 @@ function renderChallenge() {
   document.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => {
     await sb.from("brought_items").delete().eq("id", b.dataset.undo); loadAll();
   });
+  renderNutrition();
 }
 
+
+// ---------- عرض إقفال الاحتياج وحفظه ----------
+function renderNutrition() {
+  const box = $("nutritionBox"); if (!box || !myProfile) return;
+  const t = todayStr();
+  const myGoal = nutritionGoalOf(me.id);
+  const myLog = data.nutritionLogs.find(l => l.user_id === me.id && l.log_date === t);
+  const btn = $("nutritionSaveBtn");
+  if (data.nutritionError) {
+    box.innerHTML = `<p class="msg">⚠️ جداول إقفال الاحتياج غير مهيأة بعد في قاعدة البيانات (schema-nutrition.sql).</p>`;
+    if (btn) btn.disabled = true;
+    return;
+  }
+  if (btn) btn.disabled = !myGoal;
+  if (!myGoal) $("nutritionMsg").textContent = "احسب احتياجك أول في حاسبة «جدولي» عشان يصير عندك هدف تقفّله.";
+  else if (myLog && !$("nutProtein").value) {
+    $("nutProtein").value = myLog.protein_g; $("nutCalories").value = myLog.calories; $("nutCarbs").value = myLog.carbs_g;
+  }
+  const pill = (icon, name, closed, actual, target, unit) =>
+    `<span class="pill ${closed ? "ok" : "no"}">${icon} ${name}: ${closed ? "قفّل ✅" : "ما قفّل"} (${actual}/${target}${unit})</span>`;
+  box.innerHTML = members().map(m => {
+    const goal = nutritionGoalOf(m.id);
+    const log = data.nutritionLogs.find(l => l.user_id === m.id && l.log_date === t);
+    const who = m.id === me.id ? "أنت" : esc(m.display_name);
+    if (!goal && !log) return `<p>⏳ <strong>${who}</strong>: ما حدد هدفه بعد (من حاسبة جدولي).</p>`;
+    if (!log) return `<p>⏳ <strong>${who}</strong>: ما سجّل أكله اليوم — هدفه بروتين ${goal.protein_target}غ · سعرات ${Number(goal.calories_target).toLocaleString("ar")} · كارب ${goal.carbs_target}غ.</p>`;
+    const st = nutritionStatus(log, goal);
+    return `<div class="nutrition-row"><strong>${who}</strong> <span class="pill ${st.pts ? "ok" : "wait"}">+${st.pts} نقاط اليوم</span>
+      <div class="nutrition-pills">
+        ${pill("🍗", "بروتين", st.protein, log.protein_g, st.proteinTarget, "غ")}
+        ${pill("🔥", "سعرات", st.calories, Number(log.calories).toLocaleString("ar"), Number(st.caloriesTarget).toLocaleString("ar"), "")}
+        ${pill("🍚", "كارب", st.carbs, log.carbs_g, st.carbsTarget, "غ")}
+      </div></div>`;
+  }).join("");
+}
+$("nutritionForm")?.addEventListener("submit", async e => {
+  e.preventDefault();
+  const goal = nutritionGoalOf(me.id);
+  if (!goal) return ($("nutritionMsg").textContent = "احسب احتياجك أول في حاسبة «جدولي».");
+  const row = { user_id: me.id, log_date: todayStr(),
+    protein_g: Number($("nutProtein").value), calories: Number($("nutCalories").value),
+    carbs_g: Number($("nutCarbs").value),
+    protein_target: goal.protein_target, calories_target: goal.calories_target, carbs_target: goal.carbs_target,
+    updated_at: new Date().toISOString() };
+  const { error } = await sb.from("nutrition_logs").upsert(row, { onConflict: "user_id,log_date" });
+  if (error) { $("nutritionMsg").textContent = "خطأ: " + arErr(error.message); return; }
+  const st = nutritionStatus(row, goal);
+  const closed = [st.protein && "بروتينك", st.calories && "سعراتك", st.carbs && "كاربك"].filter(Boolean);
+  $("nutritionMsg").textContent = closed.length
+    ? `قفّلت ${closed.join(" و")} ✅ +${st.pts} نقاط`
+    : "انحفظ تسجيلك، بس ما قفّلت شي اليوم — قرّب من هدفك أكثر.";
+  loadAll();
+});
 
 // ---------- التحقق من صورة النادي (CLIP داخل المتصفح) ----------
 // يتحمل الموديل كسولًا عند أول صورة حضور فقط، ويُخزَّن في كاش المتصفح بعدها.
@@ -827,7 +913,29 @@ $("calcFromMeasuresBtn")?.addEventListener("click", () => {
   if (m.height != null) $("calcHeight").value = m.height;
   $("calcMsg").textContent = "تعبّت من آخر قياساتك ✅";
 });
-$("calcForm")?.addEventListener("submit", e => {
+async function saveNutritionGoal(result, inp) {
+  if (!sb || !me) return false;
+  const { error } = await sb.from("nutrition_goals").upsert({
+    user_id: me.id, calories_target: result.calories, protein_target: result.protein,
+    carbs_target: result.carbs, fat_target: result.fat, goal: inp?.goal || null,
+    updated_at: new Date().toISOString()
+  }, { onConflict: "user_id" });
+  return !error;
+}
+// من حسب احتياجه قبل هالتحديث (محفوظ محليًا) ينتقل هدفه لقاعدة البيانات تلقائيًا
+async function migrateLocalGoal() {
+  if (!me || data.nutritionError || nutritionGoalOf(me.id)) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(calcKey()) || "null");
+    if (saved?.result?.calories && saved?.result?.protein) {
+      if (await saveNutritionGoal(saved.result, saved.inputs)) {
+        const { data:g } = await sb.from("nutrition_goals").select("*").eq("user_id", me.id);
+        if (g?.length) data.nutritionGoals = [...data.nutritionGoals.filter(x=>x.user_id!==me.id), ...g];
+      }
+    }
+  } catch {}
+}
+$("calcForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   const inp = calcInputs();
   if (!(inp.weight >= 30 && inp.weight <= 300) || !(inp.height >= 100 && inp.height <= 250) || !(inp.age >= 10 && inp.age <= 100)) {
@@ -836,8 +944,12 @@ $("calcForm")?.addEventListener("submit", e => {
   const result = computeNutrition(inp);
   const savedAt = todayStr();
   try { localStorage.setItem(calcKey(), JSON.stringify({ inputs: inp, result, savedAt })); } catch {}
-  $("calcMsg").textContent = "انحفظ حسابك ✅";
   renderCalcResult(result, savedAt);
+  const savedDb = await saveNutritionGoal(result, inp);
+  $("calcMsg").textContent = savedDb
+    ? "انحفظ حسابك وهدفك ✅ شركاؤك يشوفون إقفالك في تبويب التحدي."
+    : "انحفظ حسابك محليًا ✅ (هدف قاعدة البيانات غير مهيأ بعد — schema-nutrition.sql)";
+  if (savedDb) loadAll();
 });
 
 function renderAll() { renderCompare(); renderToday(); renderChallenge(); renderSchedule(); renderMeasures(); renderWeights(); renderCalculator(); }
