@@ -92,6 +92,7 @@ $("forgotBtn").addEventListener("click", async () => {
   $("authMsg").textContent = error ? "خطأ: " + arErr(error.message)
     : "أرسلنا رابط استرجاع كلمة المرور إلى إيميلك ✅ افتحه واكتب كلمة مرور جديدة.";
 });
+$("accountBtn").addEventListener("click",()=>$("accountPanel").classList.toggle("hidden"));
 $("logoutBtn").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
 
 if (sb) {
