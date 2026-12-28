@@ -415,9 +415,76 @@ function renderChallenge() {
   });
 }
 
+
+// ---------- التحقق من صورة النادي (CLIP داخل المتصفح) ----------
+// يتحمل الموديل كسولًا عند أول صورة حضور فقط، ويُخزَّن في كاش المتصفح بعدها.
+let gymClassifierPromise = null;
+const GYM_LABELS = [
+  "a gym interior with exercise equipment and weight machines",
+  "a person working out with dumbbells or barbells in a gym",
+  "a fitness center with treadmills and workout benches"
+];
+const NOT_GYM_LABELS = [
+  "a living room or bedroom at home",
+  "an office with desks and computers",
+  "a street or road outdoors",
+  "food on a table",
+  "a car interior"
+];
+function gymProgress(msg, pct) {
+  const box = $("gymCheckBox");
+  if (box) box.classList.remove("hidden");
+  if ($("gymCheckMsg")) $("gymCheckMsg").textContent = msg;
+  if ($("gymCheckBar") && pct != null) $("gymCheckBar").style.width = Math.min(100, Math.max(0, pct)) + "%";
+}
+async function loadGymClassifier() {
+  if (!gymClassifierPromise) {
+    gymClassifierPromise = (async () => {
+      gymProgress("🤖 أول مرة: جاري تحميل موديل التحقق من الصورة (قد ياخذ وقت حسب النت)…", 5);
+      const { pipeline, env } = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2/dist/transformers.min.js");
+      env.allowLocalModels = false;
+      return pipeline("zero-shot-image-classification", "Xenova/clip-vit-base-patch32", {
+        dtype: "q8",
+        progress_callback: (pr) => {
+          if (pr.status === "progress" && pr.total) {
+            gymProgress("🤖 تحميل موديل التحقق… " + Math.round(pr.loaded / pr.total * 100) + "%", pr.loaded / pr.total * 100);
+          }
+        }
+      });
+    })();
+    gymClassifierPromise.catch(() => { gymClassifierPromise = null; });
+  }
+  return gymClassifierPromise;
+}
+// يرجع {ok, verified, score} — ok=false يعني الصورة مرفوضة (مو نادي)
+async function verifyGymPhoto(photoData) {
+  try {
+    const classifier = await loadGymClassifier();
+    gymProgress("🤖 جاري تحليل الصورة والتأكد إنها داخل نادي…", 100);
+    const out = await classifier(photoData, [...GYM_LABELS, ...NOT_GYM_LABELS]);
+    const gymScore = out.filter(r => GYM_LABELS.includes(r.label)).reduce((sum, r) => sum + r.score, 0);
+    return { ok: gymScore >= 0.45, verified: true, score: gymScore };
+  } catch (e) {
+    // فشل التحميل/التحليل لا يكسر التطبيق: يُسمح بالحضور ويُسجَّل غير متحقق
+    return { ok: true, verified: false, score: null };
+  }
+}
+
 async function saveCheckin(photoData) {
-  const { error } = await sb.from("checkins")
-    .upsert({ user_id:me.id, checkin_date:todayStr(), photo_data:photoData }, { onConflict:"user_id,checkin_date" });
+  const v = await verifyGymPhoto(photoData);
+  if (!v.ok) {
+    gymProgress("❌ الصورة ما تبين إنها داخل نادي. صوّر الأجهزة أو مكان التمرين وحاول مرة ثانية، ما انحسب الحضور.", 0);
+    $("challengeMsg").textContent = "ما انحسب الحضور: الصورة غير مقبولة كنادي.";
+    return;
+  }
+  const row = { user_id:me.id, checkin_date:todayStr(), photo_data:photoData, gym_verified:v.verified, gym_score:v.score };
+  let { error } = await sb.from("checkins").upsert(row, { onConflict:"user_id,checkin_date" });
+  if (error && /gym_verified|gym_score|column/.test(error.message || "")) {
+    // أعمدة التحقق لسا ما انضافت في قاعدة البيانات: احفظ بدونها
+    delete row.gym_verified; delete row.gym_score;
+    ({ error } = await sb.from("checkins").upsert(row, { onConflict:"user_id,checkin_date" }));
+  }
+  if (!error) gymProgress(v.verified ? "✅ تم التحقق: الصورة داخل نادي." : "⚠️ ما قدرنا نتحقق من الصورة (مشكلة تحميل/نت)، انحسب حضورك وسُجِّل غير متحقق.", 100);
   $("challengeMsg").textContent = error ? "خطأ: " + arErr(error.message) : "تم تأكيد الحضور +10 ✅";
   loadAll();
 }
