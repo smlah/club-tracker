@@ -71,10 +71,25 @@ $("signupBtn").addEventListener("click", async () => {
   $("authMsg").textContent = error ? "خطأ: " + arErr(error.message)
     : (d.session ? "تم إنشاء الحساب ✅" : "تم إنشاء الحساب، أكّد إيميلك ثم سجّل دخولك.");
 });
+
+$("forgotBtn").addEventListener("click", async () => {
+  const email = $("authEmail").value.trim();
+  if (!email) return ($("authMsg").textContent = "اكتب إيميلك أولًا ثم اضغط نسيت كلمة المرور.");
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  $("authMsg").textContent = error ? "خطأ: " + arErr(error.message)
+    : "أرسلنا رابط استرجاع كلمة المرور إلى إيميلك ✅ افتحه واكتب كلمة مرور جديدة.";
+});
 $("logoutBtn").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
 
 if (sb) {
-  sb.auth.onAuthStateChange((_e, session) => { if (session?.user && !me) init(session.user); });
+  sb.auth.onAuthStateChange(async (_e, session) => {
+    if (_e === "PASSWORD_RECOVERY") {
+      const np = prompt("اكتب كلمة المرور الجديدة (٦ أحرف أو أكثر):");
+      if (np) { const { error } = await sb.auth.updateUser({ password: np });
+        alert(error ? "خطأ: " + arErr(error.message) : "تم تغيير كلمة المرور ✅"); }
+    }
+    if (session?.user && !me) init(session.user);
+  });
   sb.auth.getSession().then(({ data:d }) => { if (d.session?.user) init(d.session.user); });
 }
 
@@ -241,15 +256,52 @@ function renderToday() {
 }
 $("inviteBtn").addEventListener("click", async () => {
   if (!partner) return;
-  const { error } = await sb.from("gym_invites").insert({
+  const { data:inv, error } = await sb.from("gym_invites").insert({
     sender_id:me.id, receiver_id:partner.id, invite_date:todayStr(),
     workout: workoutOf(data.schedule, new Date().getDay())
-  });
+  }).select("id").single();
+  if (!error && inv) sb.functions.invoke("send-invite-push", { body:{ invite_id: inv.id } }).catch(()=>{});
   $("inviteMsg").textContent = error
     ? (error.message.includes("duplicate") ? "أرسلت دعوة اليوم خلاص." : "خطأ: " + arErr(error.message))
     : "انرسلت الدعوة ✅";
   loadAll();
 });
+
+
+// ---------- إشعارات Push ----------
+const urlB64ToUint8 = b64 => {
+  const pad = "=".repeat((4 - b64.length % 4) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+};
+async function enablePush() {
+  const msg = $("pushMsg");
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      msg.textContent = "جهازك/متصفحك ما يدعم الإشعارات. على الآيفون: أضف «صمله» للشاشة الرئيسية وافتحها منها.";
+      return;
+    }
+    if (!cfg.VAPID_PUBLIC_KEY) { msg.textContent = "الإشعارات غير مهيأة بعد."; return; }
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { msg.textContent = "ما فعّلت الإشعارات. اسمح بها من إعدادات الجهاز."; return; }
+    const reg = await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlB64ToUint8(cfg.VAPID_PUBLIC_KEY)
+    });
+    const json = sub.toJSON();
+    const { error } = await sb.from("push_subscriptions").upsert(
+      { user_id: me.id, endpoint: json.endpoint, subscription: json, updated_at: new Date().toISOString() },
+      { onConflict: "endpoint" });
+    msg.textContent = error ? "خطأ: " + arErr(error.message) : "فعّلت الإشعارات ✅ بتوصلك دعوات صاحبك.";
+    if (!error) $("pushBtn").textContent = "🔔 الإشعارات مفعّلة";
+  } catch (e) {
+    msg.textContent = "ما قدرت أفعّل الإشعارات: " + e.message;
+  }
+}
+if ($("pushBtn")) $("pushBtn").addEventListener("click", enablePush);
 
 // ---------- التحدي ----------
 function renderChallenge() {
