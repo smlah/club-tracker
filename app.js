@@ -445,15 +445,15 @@ function renderChallenge() {
     const bringer = todays[0];
     const bringerProf = bringer && members().find(m=>m.id===bringer.user_id);
     return `<div class="brought-item"><div class="icon">${item.icon}</div><strong>${item.name}</strong>
-      ${mine ? `<p>✅ أنت جبتها (+1)</p><button class="btn small" data-undo="${mine.id}">تراجع</button>`
-        : bringer ? `<p>${esc(bringerProf?.display_name || "واحد من المجموعة")} جابها (+1 له)</p>`
-        : `<button class="btn primary" data-bring="${item.key}">أنا أجيبها</button>`}
+      ${mine ? `<p class="brought-status">✅ أنت جبتها (+1)</p><button class="btn small" data-undo="${mine.id}">تراجع</button>`
+        : bringer ? `<p class="brought-status">${esc(bringerProf?.display_name || "واحد من المجموعة")} جابها (+1 له)</p>`
+        : `<p class="brought-status muted">ما حد جابها</p><button class="btn primary small" data-bring="${item.key}">أنا أجيبها</button>`}
     </div>`;
   }).join("");
   document.querySelectorAll("[data-bring]").forEach(b => b.onclick = async () => {
     const { error } = await sb.from("brought_items")
       .insert({ user_id:me.id, item_type:b.dataset.bring, brought_date:todayStr() });
-    $("challengeMsg").textContent = error ? "خطأ: " + arErr(error.message) : "انحسبت لك نقطة ✅";
+    $("broughtMsg").textContent = error ? "خطأ: " + arErr(error.message) : "انحسبت لك نقطة ✅";
     loadAll();
   });
   document.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => {

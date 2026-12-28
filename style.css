@@ -31,10 +31,14 @@ th,td{padding:9px;border-bottom:1px solid #334155;text-align:center}
 th{color:#93c5fd}
 .progress{height:14px;background:#0f172a;border-radius:99px;overflow:hidden;margin:6px 0}
 .progress>div{height:100%;background:#22c55e;border-radius:99px;transition:width .4s}
-.brought-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-.brought-item{background:#0f172a;border:1px solid #334155;border-radius:14px;padding:14px;text-align:center}
-.brought-item .icon{font-size:2rem}
-.brought-item button{width:100%;margin-top:8px}
+.brought-card{padding:12px}
+.brought-card h2{font-size:1rem;margin-bottom:.6rem}
+.brought-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.brought-item{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:8px 4px;text-align:center;min-width:0}
+.brought-item .icon{font-size:1.35rem;line-height:1.2}
+.brought-item strong{font-size:.92rem;display:block}
+.brought-status{font-size:.72rem;margin:4px 0 6px;line-height:1.35;overflow-wrap:anywhere}
+.brought-item button{width:100%;margin-top:2px;padding:5px 2px;font-size:.78rem}
 .schedule-row{display:flex;gap:10px;align-items:center;margin-bottom:8px}
 .schedule-row span{width:80px;font-weight:700}
 .schedule-row.today span{color:#4ade80}
