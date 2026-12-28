@@ -122,6 +122,7 @@ async function init(user) {
   $("bottomNav").classList.remove("hidden");
   $("userBox").classList.remove("hidden");
   await loadAll();
+  updatePushBanner();
 }
 
 async function loadAll() {
@@ -390,8 +391,8 @@ const urlB64ToUint8 = b64 => {
   const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(raw, c => c.charCodeAt(0));
 };
-async function enablePush() {
-  const msg = $("pushMsg");
+async function enablePush(msgEl) {
+  const msg = msgEl || $("pushMsg");
   try {
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
       msg.textContent = "جهازك/متصفحك ما يدعم الإشعارات. على الآيفون: أضف «صمله» للشاشة الرئيسية وافتحها منها.";
@@ -412,12 +413,25 @@ async function enablePush() {
       { user_id: me.id, endpoint: json.endpoint, subscription: json, updated_at: new Date().toISOString() },
       { onConflict: "endpoint" });
     msg.textContent = error ? "خطأ: " + arErr(error.message) : "فعّلت الإشعارات ✅ بتوصلك دعوات أصحابك.";
-    if (!error) $("pushBtn").textContent = "🔔 الإشعارات مفعّلة";
+    if (!error) { $("pushBtn").textContent = "🔔 الإشعارات مفعّلة"; $("pushBanner")?.classList.add("hidden"); }
   } catch (e) {
     msg.textContent = "ما قدرت أفعّل الإشعارات: " + e.message;
   }
 }
-if ($("pushBtn")) $("pushBtn").addEventListener("click", enablePush);
+if ($("pushBtn")) $("pushBtn").addEventListener("click", () => enablePush());
+if ($("pushBannerBtn")) $("pushBannerBtn").addEventListener("click", () => enablePush($("pushBannerMsg")));
+async function updatePushBanner() {
+  const banner = $("pushBanner"); if (!banner) return;
+  try {
+    let enabled = false;
+    if ("Notification" in window && Notification.permission === "granted" && "serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      enabled = !!(reg && await reg.pushManager.getSubscription());
+    }
+    banner.classList.toggle("hidden", enabled);
+    if (enabled && $("pushBtn")) $("pushBtn").textContent = "🔔 الإشعارات مفعّلة";
+  } catch { banner.classList.remove("hidden"); }
+}
 
 // ---------- التحدي ----------
 function renderChallenge() {
