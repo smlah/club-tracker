@@ -1,4 +1,17 @@
 "use strict";
+
+function arErr(m){m=String(m||"");
+ const sec=m.match(/after (\d+) seconds?/);
+ if(m.includes("only request this after")) return "انتظر "+(sec?sec[1]:"")+" ثانية ثم حاول مرة ثانية.";
+ if(m.includes("Invalid login credentials")) return "الإيميل أو كلمة المرور غلط.";
+ if(m.includes("Email not confirmed")) return "أكّد بريدك أول من الرابط اللي وصلك.";
+ if(m.includes("already registered")||m.includes("already been registered")) return "هذا الإيميل مسجل من قبل، سجّل دخول.";
+ if(m.includes("Password should be")) return "كلمة المرور قصيرة، خلها ٦ أحرف أو أكثر.";
+ if(m.includes("rate limit")||m.includes("Too many")) return "محاولات كثيرة، انتظر شوي وحاول.";
+ if(m.includes("duplicate")) return "مسجل من قبل.";
+ return "صار خطأ، حاول مرة ثانية.";
+}
+
 const $ = id => document.getElementById(id);
 const cfg = window.APP_CONFIG || {};
 const configured = cfg.SUPABASE_URL && !cfg.SUPABASE_URL.includes("YOUR-PROJECT");
@@ -45,7 +58,7 @@ $("authForm").addEventListener("submit", async e => {
   e.preventDefault();
   if (!sb) return ($("authMsg").textContent = "أعدّ Supabase أولًا (شوف README).");
   const { error } = await sb.auth.signInWithPassword({ email:$("authEmail").value.trim(), password:$("authPassword").value });
-  $("authMsg").textContent = error ? "خطأ: " + error.message : "";
+  $("authMsg").textContent = error ? "خطأ: " + arErr(error.message) : "";
 });
 $("signupBtn").addEventListener("click", async () => {
   if (!sb) return ($("authMsg").textContent = "أعدّ Supabase أولًا (شوف README).");
@@ -55,7 +68,7 @@ $("signupBtn").addEventListener("click", async () => {
     email:$("authEmail").value.trim(), password:$("authPassword").value,
     options:{ data:{ display_name:name } }
   });
-  $("authMsg").textContent = error ? "خطأ: " + error.message
+  $("authMsg").textContent = error ? "خطأ: " + arErr(error.message)
     : (d.session ? "تم إنشاء الحساب ✅" : "تم إنشاء الحساب، أكّد إيميلك ثم سجّل دخولك.");
 });
 $("logoutBtn").addEventListener("click", async () => { await sb.auth.signOut(); location.reload(); });
@@ -148,7 +161,7 @@ $("partnerForm").addEventListener("submit", async e => {
     .or(`invite_code.eq.${q.toUpperCase()},email.eq.${q},display_name.eq.${q}`).neq("id", me.id).limit(1);
   if (!found?.length) return ($("partnerMsg").textContent = "ما لقيت شخص بهالكود/الإيميل/الاسم. تأكد إنه سجّل حساب.");
   const { error } = await sb.from("partnerships").insert({ requester_id:me.id, partner_id:found[0].id });
-  $("partnerMsg").textContent = error ? "خطأ: " + error.message
+  $("partnerMsg").textContent = error ? "خطأ: " + arErr(error.message)
     : `انرسل طلب الربط إلى ${found[0].display_name}، ينتظر قبوله.`;
   loadAll();
 });
@@ -223,7 +236,7 @@ $("inviteBtn").addEventListener("click", async () => {
     workout: workoutOf(data.schedule, new Date().getDay())
   });
   $("inviteMsg").textContent = error
-    ? (error.message.includes("duplicate") ? "أرسلت دعوة اليوم خلاص." : "خطأ: " + error.message)
+    ? (error.message.includes("duplicate") ? "أرسلت دعوة اليوم خلاص." : "خطأ: " + arErr(error.message))
     : "انرسلت الدعوة ✅";
   loadAll();
 });
@@ -260,7 +273,7 @@ function renderChallenge() {
   document.querySelectorAll("[data-bring]").forEach(b => b.onclick = async () => {
     const { error } = await sb.from("brought_items")
       .insert({ user_id:me.id, item_type:b.dataset.bring, brought_date:todayStr() });
-    $("challengeMsg").textContent = error ? "خطأ: " + error.message : "انحسبت لك نقطة ✅";
+    $("challengeMsg").textContent = error ? "خطأ: " + arErr(error.message) : "انحسبت لك نقطة ✅";
     loadAll();
   });
   document.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => {
@@ -271,7 +284,7 @@ function renderChallenge() {
 async function saveCheckin(photoData) {
   const { error } = await sb.from("checkins")
     .upsert({ user_id:me.id, checkin_date:todayStr(), photo_data:photoData }, { onConflict:"user_id,checkin_date" });
-  $("challengeMsg").textContent = error ? "خطأ: " + error.message : "تم تأكيد الحضور +10 ✅";
+  $("challengeMsg").textContent = error ? "خطأ: " + arErr(error.message) : "تم تأكيد الحضور +10 ✅";
   loadAll();
 }
 let camStream = null;
@@ -300,7 +313,7 @@ $("stepsForm").addEventListener("submit", async e => {
   const row = { user_id:me.id, log_date:todayStr(), steps:Number($("stepsInput").value) };
   if (proof) row.proof_photo = proof;
   const { error } = await sb.from("step_logs").upsert(row, { onConflict:"user_id,log_date" });
-  $("challengeMsg").textContent = error ? "خطأ: " + error.message : "انحفظت خطواتك ✅";
+  $("challengeMsg").textContent = error ? "خطأ: " + arErr(error.message) : "انحفظت خطواتك ✅";
   loadAll();
 });
 
@@ -314,7 +327,7 @@ function renderSchedule() {
 $("saveScheduleBtn").addEventListener("click", async () => {
   const rows = DAYS.map((_,i) => ({ user_id:me.id, weekday:i, workout:$("sched-"+i).value.trim() || "راحة" }));
   const { error } = await sb.from("weekly_schedule").upsert(rows, { onConflict:"user_id,weekday" });
-  alert(error ? "خطأ: " + error.message : "انحفظ الجدول ✅");
+  alert(error ? "خطأ: " + arErr(error.message) : "انحفظ الجدول ✅");
   loadAll();
 });
 
@@ -335,7 +348,7 @@ $("measureForm").addEventListener("submit", async e => {
     user_id:me.id, measured_at:$("mDate").value,
     weight_kg:num("mWeight"), height_cm:num("mHeight"), body_fat_pct:num("mFat")
   });
-  if (error) alert("خطأ: " + error.message);
+  if (error) alert("خطأ: " + arErr(error.message));
   loadAll();
 });
 
