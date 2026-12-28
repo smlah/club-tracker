@@ -44,6 +44,42 @@ const MAX_PARTNERS = 4;
 const members = () => [myProfile, ...partners].filter(Boolean);
 let data = { schedule:[], invites:[], checkins:[], steps:[], brought:[], measures:[], weights:[], weightsError:null, nutritionGoals:[], nutritionLogs:[], nutritionError:null };
 
+
+// ---------- مقدمة أول مرة ----------
+const ONBOARDING_SLIDES = [
+  {icon:"🏋️", title:"أهلًا في صمله", text:"تحدي النادي مع أصحابك. مين الأثبت ومين «أرجل»؟ النقاط والستريك يحسمونها."},
+  {icon:"👥", title:"اربط أصحابك إلى ٤", text:"ابحث بيوزر صاحبك أو كود الدعوة وارسل طلب ربط. تقدر تتحدى إلى ٤ شركاء وتشوفون ترتيب بعض."},
+  {icon:"📷", title:"حضور بصورة", text:"أكّد حضورك بصورة مباشرة من النادي (+10 نقاط)، والذكاء الاصطناعي يتحقق إن الصورة داخل نادي فعلًا."},
+  {icon:"👟", title:"خطوات ١٠ آلاف", text:"هدفك ١٠٬٠٠٠ خطوة يوميًا. سجّل خطواتك مع سكرين شوت صحتي أو ساعتك، والذكاء يتحقق من الصورة قبل النقاط."},
+  {icon:"🔥", title:"الستريك", text:"ستريكك الفردي: أيام حضورك المتتالية، ويزيد كل يوم تحضر فيه.\nستريككم سوا: يزيد بس إذا الكل حضروا بنفس اليوم وقبلوا دعوة اليوم — المرسِل محسوب، والمستقبِل لازم يقبل. غاب واحد أو ما قبل الدعوة؟ ينكسر الستريك المشترك."},
+  {icon:"💪", title:"أوزان الأجهزة", text:"سجّل وزنك لكل جهاز في «جدولي»، وبجنب كل جهاز يظهر «فلان أقوى» حسب أعلى وزن مسجل بينكم."},
+  {icon:"🍗", title:"إقفال الاحتياج", text:"احسب بروتينك وسعراتك في الحاسبة، وسجّل أكلك يوميًا. تقفّل بروتينك وسعراتك وكاربك وتاخذ +2 عن كل إقفال."},
+  {icon:"📱", title:"ثبّت صمله على شاشتك", text:"آيفون: افتح الرابط في سفاري ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية».\nأندرويد: افتح الرابط في كروم ← القائمة ⋮ ← «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».\nكذا يصير عندك كتطبيق وتوصلك الإشعارات."}
+];
+let obIndex = 0;
+function renderOnboarding(){
+  const sl = ONBOARDING_SLIDES[obIndex];
+  $("obIcon").textContent = sl.icon;
+  $("obTitle").textContent = sl.title;
+  $("obText").textContent = sl.text;
+  $("obDots").innerHTML = ONBOARDING_SLIDES.map((_,i)=>`<span class="${i===obIndex?"active":""}"></span>`).join("");
+  $("obNext").textContent = obIndex === ONBOARDING_SLIDES.length-1 ? "يلا نبدأ 💪" : "التالي";
+  $("obSkip").style.visibility = obIndex === ONBOARDING_SLIDES.length-1 ? "hidden" : "visible";
+}
+function openOnboarding(){ obIndex = 0; renderOnboarding(); $("onboarding").classList.remove("hidden"); document.body.style.overflow="hidden"; }
+function closeOnboarding(){
+  try { localStorage.setItem("samlah_onboarding_seen","1"); } catch {}
+  $("onboarding").classList.add("hidden"); document.body.style.overflow="";
+}
+$("obSkip")?.addEventListener("click", closeOnboarding);
+$("obNext")?.addEventListener("click", () => {
+  if (obIndex < ONBOARDING_SLIDES.length-1) { obIndex++; renderOnboarding(); }
+  else closeOnboarding();
+});
+$("replayIntroBtn")?.addEventListener("click", openOnboarding);
+$("helpBtn")?.addEventListener("click", openOnboarding);
+try { if (!localStorage.getItem("samlah_onboarding_seen")) openOnboarding(); } catch {}
+
 if (!configured) $("setupNotice").classList.remove("hidden");
 
 

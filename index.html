@@ -9,10 +9,25 @@
 <script src="config.js"></script>
 </head>
 <body>
+<!-- مقدمة أول مرة -->
+<div id="onboarding" class="onboarding hidden" role="dialog" aria-modal="true" aria-label="مقدمة صمله">
+  <button id="obSkip" class="ob-skip" type="button">تخطي</button>
+  <div class="ob-body">
+    <div id="obIcon" class="ob-icon">🏋️</div>
+    <h2 id="obTitle"></h2>
+    <p id="obText"></p>
+  </div>
+  <div class="ob-footer">
+    <div id="obDots" class="ob-dots"></div>
+    <button id="obNext" class="ob-next" type="button">التالي</button>
+  </div>
+</div>
+
 <header class="topbar">
   <h1>🏋️ صمله</h1>
   <div id="userBox" class="hidden">
     <button id="accountBtn" class="btn ghost">👤 حسابي</button>
+    <button id="helpBtn" class="btn ghost help-btn" type="button" aria-label="المقدمة والمساعدة" title="المقدمة">؟</button>
   </div>
 </header>
 
@@ -45,6 +60,7 @@
     <button class="btn small" id="copyCodeBtn">نسخ</button></p>
   <button id="pushBtn" class="btn">🔔 فعّل الإشعارات</button>
   <p id="pushMsg" class="msg"></p>
+  <button id="replayIntroBtn" class="btn">▶️ إعادة عرض المقدمة</button>
   <button id="logoutBtn" class="btn ghost">تسجيل خروج</button>
 </section>
 <main id="app" class="hidden">
